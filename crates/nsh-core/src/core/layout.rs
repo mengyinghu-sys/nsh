@@ -878,6 +878,19 @@ impl<M: TextEngine> Core<M> {
             list_state.resized |= resized;
             list_state.cells_cross = cross;
             let cells = std::mem::take(&mut self.nodes[key as usize].children);
+            // The new texts of all its cells in one batch: a row has a few,
+            // too few for a batch of its own.
+            if self.text_engine.prepares_in_batches() {
+                let dirty: Vec<LayoutId> = cells
+                    .iter()
+                    .filter_map(|&cell| {
+                        let node = &self.nodes[cell as usize];
+                        node.layout
+                            .filter(|&l| !node.decoration && self.layout.dirty(l))
+                    })
+                    .collect();
+                self.prepare_new_texts(&dirty);
+            }
             for &cell in &cells {
                 let node = &self.nodes[cell as usize];
                 // Its built-in bar: laid out by `layout_scrollbars`.
@@ -890,7 +903,7 @@ impl<M: TextEngine> Core<M> {
                 };
                 self.layout.set_host(cell_layout, list_layout);
                 if resized || self.layout.dirty(cell_layout) {
-                    self.layout_root(cell_layout, available(c));
+                    self.layout_prepared_root(cell_layout, available(c));
                     self.nodes[cell as usize].relaid = true;
                     // What its row costs sets the list's overscan.
                     if let Some(CellSlot::Item(slot)) = self.nodes[cell as usize].slot {
@@ -1055,6 +1068,12 @@ impl<M: TextEngine> Core<M> {
         if self.text_engine.prepares_in_batches() {
             self.prepare_new_texts(&[root]);
         }
+        self.layout_prepared_root(root, available);
+    }
+
+    /// [`Core::layout_root`] once the caller has given the new texts under
+    /// `root` to [`Core::prepare_new_texts`].
+    fn layout_prepared_root(&mut self, root: LayoutId, available: taffy::Size<AvailableSpace>) {
         let measure = leaf_measure(&self.text_engine, &mut self.measure_cache);
         self.layout
             .compute_layout_with_measure(root, available, measure);

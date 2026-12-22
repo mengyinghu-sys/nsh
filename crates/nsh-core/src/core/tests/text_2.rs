@@ -3681,6 +3681,37 @@ fn new_texts_prepared_in_one_batch() {
     assert_eq!(*batched.text_engine.batched.borrow(), [12, 10, 9]);
 }
 
+/// The rows a list shows at first hold a text or a few each, too few for a
+/// batch: the new texts of all its cells go in one, before any cell is laid
+/// out, and the rows come out as from an engine preparing them one by one.
+#[test]
+fn new_texts_of_a_lists_cells_prepared_in_one_batch() {
+    let label = |i: u32| format!("Row {i}");
+    let mut one_by_one = Core::new(FakeEngine::default(), size_pt(320.0, 480.0));
+    let expected = text_sizes(list_of_labels(&mut one_by_one, 1000, &label));
+    let mut batched = Core::new(
+        FakeEngine {
+            batches: true,
+            ..FakeEngine::default()
+        },
+        size_pt(320.0, 480.0),
+    );
+    let sizes = text_sizes(list_of_labels(&mut batched, 1000, &label));
+    assert_eq!(sizes, expected);
+    let rows = batched
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.kind == Kind::Text)
+        .count();
+    assert!(rows > 16, "a screen of rows: {rows}");
+    assert_eq!(*batched.text_engine.batched.borrow(), [rows]);
+    assert_eq!(
+        batched.text_engine.prepares.get(),
+        one_by_one.text_engine.prepares.get(),
+        "each text prepared once"
+    );
+}
+
 /// Equal texts of a batch make one request and share its state, among the
 /// rows of one page and of two pages laid out in one commit. Nothing is kept
 /// past the commit.
